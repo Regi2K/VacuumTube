@@ -246,7 +246,7 @@ async function main() {
 
     //config management on the web side
     electron.ipcMain.on('get-config', (event) => {
-        event.returnValue = config;
+        event.returnValue = configManager.get(); //fork: the overlay link can change settings
     })
 
     electron.ipcMain.on('set-config', (event, newConfig) => {

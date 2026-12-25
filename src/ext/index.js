@@ -35,7 +35,7 @@ function setup({ getWindow }) {
     const address = process.platform === 'win32' ? '\\\\.\\pipe\\vacuumtube' : path.join(userData, 'ytx.sock')
 
     const pending = new Map()
-    let nextRequest = 0, wantEvents = false, mirrorMuted = false, throttleOff = false, mirrorError = '';
+    let nextRequest = 0, wantEvents = false, mirrorMuted = false, throttleOff = false, mirrorError = '', viewerCount = 0, starting = null, pipe = null;
 
     const contents = () => {
         const win = getWindow()
@@ -44,7 +44,10 @@ function setup({ getWindow }) {
     const toPage = (msg) => contents()?.send('ytx', msg)
 
     //minimized behaviour stays stock unless a viewer is actively receiving media
-    function onActivity({ audio, media }) {
+    function onActivity({ viewers, audio, media }) {
+        viewerCount = viewers
+        pipe?.emit('mirror', mirrorStatus())
+
         const wc = contents()
         if (!wc) return;
 
@@ -66,6 +69,34 @@ function setup({ getWindow }) {
         onFullscreen: () => { const win = getWindow(); win?.setFullScreen(!win.isFullScreen()) }
     })
 
+    function mirrorStatus() {
+        return {
+            enabled: !!configManager.get().ytx_mirror,
+            running: mirror.running() && !starting,
+            viewers: viewerCount,
+            port: configManager.get().ytx_mirror_port,
+            error: mirrorError || null
+        };
+    }
+
+    function mirrorLink() {
+        const lan = Object.values(os.networkInterfaces()).flat()
+            .filter((i) => i && i.family === 'IPv4' && !i.internal)
+            .map((i) => i.address)
+        const ip = lan.find((a) => a.startsWith('192.168.')) || lan[0] || '127.0.0.1'
+        return `http://${ip}:${configManager.get().ytx_mirror_port}/?k=${mirrorToken()}`;
+    }
+
+    //a change made from outside has to reach the settings menu too
+    async function setMirror(on) {
+        configManager.update({ ytx_mirror: on })
+        contents()?.send('config-update', configManager.get())
+        await apply()
+        const status = mirrorStatus()
+        pipe.emit('mirror', status)
+        return status;
+    }
+
     function request(msg) {
         return new Promise((resolve, reject) => {
             if (!contents()) return reject(new Error('no window'));
@@ -77,6 +108,17 @@ function setup({ getWindow }) {
     }
 
     async function handle(m) {
+        //mirror commands work without a window
+        if (m.cmd === 'mirror') {
+            if (m.value === undefined) return mirrorStatus();
+            if (typeof m.value !== 'boolean') throw new Error('value must be true or false');
+            return setMirror(m.value);
+        }
+        if (m.cmd === 'mirrorLink') {
+            if (!mirror.running()) throw new Error(mirrorError || 'mirror is off');
+            return { link: mirrorLink() };
+        }
+
         const win = getWindow()
         if (!win) throw new Error('no window');
 
@@ -107,7 +149,7 @@ function setup({ getWindow }) {
         }
     }
 
-    const pipe = createPipe({
+    pipe = createPipe({
         handle,
         onSubscribers: (on) => { wantEvents = on; toPage({ cmd: 'events', on }) }
     })
@@ -142,13 +184,15 @@ function setup({ getWindow }) {
             mirrorError = ''
             mirror.stop()
         } else if (!mirror.running()) {
-            mirror.start(config.ytx_mirror_port, mirrorToken())
+            starting = mirror.start(config.ytx_mirror_port, mirrorToken())
                 .then(() => { mirrorError = '' })
                 .catch((err) => {
                     mirrorError = `Cannot open port ${config.ytx_mirror_port} (${err.code || err.message})`
                     console.error('[ytx]', mirrorError)
                 })
+                .finally(() => { starting = null })
         }
+        return starting;
     }
 
     ipcMain.on('ytx', (event, m) => {
@@ -182,11 +226,7 @@ function setup({ getWindow }) {
         if (!config.ytx_mirror) return 'Turn mirroring on first';
         if (mirrorError) return mirrorError;
 
-        const lan = Object.values(os.networkInterfaces()).flat()
-            .filter((i) => i && i.family === 'IPv4' && !i.internal)
-            .map((i) => i.address)
-        const ip = lan.find((a) => a.startsWith('192.168.')) || lan[0] || '127.0.0.1'
-        const link = `http://${ip}:${config.ytx_mirror_port}/?k=${mirrorToken()}`
+        const link = mirrorLink()
         clipboard.writeText(link)
         return `Copied ${link}`;
     })

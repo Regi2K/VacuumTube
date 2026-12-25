@@ -6,7 +6,7 @@ Based on VacuumTube commit 522593f (2.1.3). MIT, original copyright in LICENSE.
 `src/ext/`, `src/preload/modules/ytx/`, `src/preload/modules/settings/ytx-section.js`, `test/ytx.test.js`, `PROTOCOL.md`
 
 ## Upstream files edited (check these after a merge)
-- `src/index.js`: require `./ext`, call `ext.early` and `ext.setup`, stub the auto-updater
+- `src/index.js`: require `./ext`, call `ext.early` and `ext.setup`, stub the auto-updater, `get-config` reads the live config
 - `src/config.js`: `ytx_*` defaults
 - `src/preload/modules/settings/schema.js`: one line for the settings section
 - `locale/en.json`: section title
