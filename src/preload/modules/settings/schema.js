@@ -138,6 +138,7 @@ module.exports = (locale) => [
                     { type: 'toggle', key: 'low_memory_mode' }
                 ]
             },
+            require('./ytx-section')(), //fork additions
             {
                 id: 'experimental',
                 rows: [

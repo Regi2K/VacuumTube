@@ -1,0 +1,540 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>VacuumTube mirror</title>
+<style>
+  :root { --lz: 1; --lm: 0px; --fg:#fff; --mut:#b5b5b8; --card:rgba(24,24,27,.94); --acc:#fff; --line:#3a3a3e; color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; background: #000; color: var(--fg); font: 14px/1.4 system-ui, sans-serif; overflow: hidden; }
+  /* the picture owns the whole screen; everything else is one overlay that hides itself */
+  #player { position: fixed; inset: 0; background: #000; display: flex; align-items: center; justify-content: center; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+  #mv { width: 100%; height: 100%; object-fit: contain; background: #000; }
+  #ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px; color: var(--mut); pointer-events: none; }
+
+  /* YouTube Music: album cover (or lyrics) instead of a video picture */
+  #cover { position: absolute; inset: 0; overflow: hidden; background: #000; }
+  #cbg { position: absolute; inset: -40px; background: center / cover no-repeat; filter: blur(42px) brightness(.5) saturate(1.2); transform: scale(1.1); }
+  #cbody { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 64px 20px; }
+  #cimg { width: min(78vw, 52vh, 440px); aspect-ratio: 1; object-fit: cover; border-radius: 12px; background: #222; box-shadow: 0 12px 40px #000a; }
+  #cmeta { text-align: center; max-width: 92%; }
+  #csong { font-size: 18px; font-weight: 700; }
+  #cart { color: #d0d0d0; margin-top: 2px; }
+  #cover.noart #cimg { display: none; }                   /* no cover from YouTube Music: nothing there, not a broken-image icon */
+  #cover.noart #cmeta { text-align: center !important; }
+  @media (orientation: landscape) {                        /* landscape: cover on the left, details on the right */
+    #cover:not(.lyr) #cbody { flex-direction: row; gap: 4vw; padding: 24px 6vw; }
+    #cover:not(.lyr) #cimg { width: min(78vh, 42vw); flex: none; }
+    #cover:not(.lyr) #cmeta { text-align: left; max-width: 42vw; }
+    #cover:not(.lyr) #csong { font-size: clamp(20px, 3.2vw, 34px); }
+    #cover:not(.lyr) #cart { font-size: clamp(14px, 1.8vw, 20px); margin-top: 6px; }
+  }
+  #cover.lyr #cbody { justify-content: flex-start; padding: var(--lm) 0; gap: 0; }
+  #cover.lyr #cmeta { display: none; }
+  #lyr { position: relative; flex: 1; min-height: 0; width: 100%; overflow-y: auto; text-align: center; padding: 40vh 22px; font-size: calc(clamp(18px, 4.6vw, 28px) * var(--lz)); font-weight: 700; line-height: 1.35; scrollbar-width: none;
+         -webkit-mask-image: linear-gradient(transparent, #000 6%, #000 94%, transparent); mask-image: linear-gradient(transparent, #000 6%, #000 94%, transparent); }
+  #lyr::-webkit-scrollbar { display: none; }
+  #lyr .l { color: #ffffff66; margin: .45em 0; transition: color .2s, transform .2s; transform-origin: center; }
+  #lyr .l.on { color: #fff; transform: scale(1.04); }
+  #lyr.plain .l { color: #ffffffd0; font-weight: 500; }
+  #lyr .msg { color: #cfcfcf; font-weight: 500; font-size: 16px; }
+
+  /* double-tap feedback (left / right third of the screen) */
+  .rip { position: absolute; top: 0; bottom: 0; width: 38%; display: flex; align-items: center; justify-content: center; pointer-events: none; opacity: 0; transition: opacity .15s; background: rgba(255,255,255,.16); }
+  .rip.show { opacity: 1; }
+  .rip span { color: #fff; font-weight: 700; font-size: 16px; }
+  #ripL { left: 0; border-radius: 0 60% 60% 0 / 0 50% 50% 0; }
+  #ripR { right: 0; border-radius: 60% 0 0 60% / 50% 0 0 50%; }
+
+  #ov { position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; transition: opacity .2s;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  #ov > * { pointer-events: auto; }
+  #ov > #mid { pointer-events: none; }
+  #ov.hide { opacity: 0; }
+  #ov.hide > *, #ov.hide #mid button { pointer-events: none; }
+  #top { display: flex; gap: 8px; align-items: center; padding: 8px 10px 22px; background: linear-gradient(#000b, #0000); }
+  #ttl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  #bot { padding: 22px 10px 8px; background: linear-gradient(#0000, #000c); }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .between { justify-content: space-between; }
+  .cg { display: flex; align-items: center; gap: 6px; }
+  input[type=range] { width: 100%; accent-color: var(--acc); }
+  #vol { width: 90px; }
+  button, select { background: #2a2a2de0; color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; font: inherit; cursor: pointer; }
+  button.on { background: #fff; border-color: #fff; color: #000; }
+  button:disabled, input:disabled { opacity: .4; cursor: default; }
+  #top button, #bot button { background: transparent; border-color: transparent; }
+  #top button.on { background: #fff; color: #000; }
+  #bot svg, #mid svg { fill: currentColor; display: block; }
+  #tm { color: var(--mut); font-variant-numeric: tabular-nums; min-width: 92px; }
+
+  /* centre controls, like the YouTube player: previous - play/pause - next */
+  #mid { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); display: flex; justify-content: center; align-items: center; gap: clamp(22px, 11vw, 80px); }
+  #mid button { pointer-events: auto; width: 56px; height: 56px; padding: 0; border: 0; border-radius: 50%; background: rgba(0,0,0,.5); color: #fff; display: flex; align-items: center; justify-content: center; }
+  #mid button svg { width: 30px; height: 30px; }
+  #mid #pp { width: 72px; height: 72px; }
+  #mid #pp svg { width: 42px; height: 42px; }
+  #mid button:active { background: rgba(255,255,255,.28); }
+
+  #sheet { position: absolute; top: 52px; right: 8px; width: min(380px, calc(100% - 16px)); max-height: calc(100% - 120px); overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; z-index: 4; }
+  #sheet button, #sheet select { background: #2a2a2de0; border: 1px solid var(--line); }
+  #sheet button.on { background: #fff; color: #000; border-color: #fff; }
+  .rgrid { display: grid; grid-template-columns: 130px 1fr; gap: 4px 10px; align-items: center; margin: 8px 0; }
+  .lbl { color: var(--mut); font-size: 12px; margin: 10px 0 4px; }
+  details { margin-top: 10px; } summary { cursor: pointer; color: var(--mut); }
+  #st { color: var(--mut); font-size: 12px; margin-top: 8px; word-break: break-word; }
+  #pinbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: flex; align-items: center; justify-content: center; z-index: 9; }
+  #pinbox form { background: var(--card); padding: 16px; border-radius: 10px; display: flex; gap: 8px; }
+  #pinbox input { padding: 8px; border-radius: 6px; border: 1px solid var(--line); background: #111; color: var(--fg); font-size: 16px; }
+</style>
+</head>
+<body>
+<div id="player">
+  <video id="mv" playsinline autoplay hidden></video>
+  <div id="cover" hidden>
+    <div id="cbg"></div>
+    <div id="cbody">
+      <img id="cimg" alt="">
+      <div id="cmeta"><div id="csong"></div><div id="cart"></div></div>
+      <div id="lyr" hidden></div>
+    </div>
+  </div>
+  <div id="ph"><span id="phmsg">Connecting…</span></div>
+  <div class="rip" id="ripL"><span></span></div>
+  <div class="rip" id="ripR"><span></span></div>
+
+  <div id="ov">
+    <div id="top">
+      <span id="ttl">VacuumTube mirror</span>
+      <button id="lyrbtn" title="Lyrics / album cover" hidden>Lyrics</button>
+      <button id="gear" title="Stream settings">⚙</button>
+      <button id="fs" title="Fullscreen (f)">⛶</button>
+    </div>
+    <div id="mid">
+      <button id="pv" title="Previous (Shift+P)" aria-label="Previous"></button>
+      <button id="pp" title="Play / pause (k)" aria-label="Play or pause" disabled></button>
+      <button id="nx" title="Next (Shift+N)" aria-label="Next"></button>
+    </div>
+    <div id="bot">
+      <input id="s" type="range" min="0" max="1" step="1" value="0" aria-label="Seek" disabled>
+      <div class="row between">
+        <div class="cg">
+          <button id="vmute" title="Mute the PC's player (m)"></button>
+          <input id="vol" type="range" min="0" max="100" value="100" aria-label="Volume of the PC player" title="Volume of the PC player">
+        </div>
+        <span id="tm">0:00 / 0:00</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="sheet" hidden>
+    <div class="lbl">Stream</div>
+    <div class="row">
+      <button data-m="off">Off</button><button data-m="audio">Audio</button><button data-m="video">Video</button><button data-m="both">Both</button>
+    </div>
+    <label id="rvrow" hidden style="display:block;margin-top:8px"><input type="checkbox" id="rv"> stream the real video (music videos) instead of the album cover</label>
+    <div id="lyset" hidden>
+      <div class="lbl">Lyrics</div>
+      <div class="rgrid">
+        <label for="lz">Text size <b id="lzv">100</b>%</label><input id="lz" type="range" min="60" max="220" step="5" value="100">
+        <label for="lm">Top / bottom margin <b id="lmv">0</b> px</label><input id="lm" type="range" min="0" max="240" step="4" value="0">
+      </div>
+    </div>
+    <div class="lbl">Quality</div>
+    <div class="row">
+      <select id="qsel" title="Quality"><option value="0">Auto</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option><option value="360">360p</option><option value="240">240p</option><option value="144">144p</option></select>
+      <button id="hfs" title="Fullscreen the video on the host PC">🖥 Host fullscreen</button>
+    </div>
+    <details>
+      <summary>Sync and delay</summary>
+      <div class="rgrid">
+        <label for="ad">Audio delay <b id="adv">0</b> ms</label><input id="ad" type="range" min="0" max="2000" step="25" value="0">
+        <label for="vd">Video delay <b id="vdv">0</b> ms</label><input id="vd" type="range" min="0" max="2000" step="25" value="0">
+      </div>
+      <label><input type="checkbox" id="ls" checked> auto lip-sync (untick to set audio and video independently)</label>
+      <div class="row" style="margin-top:6px"><button id="rs">Resync</button><label><input type="checkbox" id="auto"> auto-resync when lag builds</label></div>
+    </details>
+    <div id="st"></div>
+  </div>
+</div>
+
+<div id="pinbox" hidden><form id="pinform"><input id="pininp" type="password" placeholder="Token" autocomplete="off"><button class="on">Open</button></form></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const LS = { get: (k, d) => { try { const v = localStorage.getItem('tsp_' + k); return v === null ? d : v; } catch (e) { return d; } },
+             set: (k, v) => { try { localStorage.setItem('tsp_' + k, v); } catch (e) {} } };
+
+let ws = null, pc = null, rx = null, pending = [], retry = null;
+let mode = LS.get('mode', 'both'), q = +LS.get('q', 0), src = 'video';
+let adelay = +LS.get('adelay', 0), vdelay = +LS.get('vdelay', 0), lipsync = LS.get('ls', '1') === '1';
+let pin = new URLSearchParams(location.search).get('k') || LS.get('pin', ''), hostUp = false;
+let st = { has: false }, stAt = 0, dragging = false;
+let musicMode = false, lyrOn = LS.get('lyr', '0') === '1', realVideo = LS.get('rv', '0') === '1';
+let song = '', lyrics = null, lyrFor = '', lyrIdx = -1, lyrScrollAt = 0, artShown = '';
+const showVid = () => (mode === 'video' || mode === 'both') && (!musicMode || realVideo);                       // a real picture is streamed
+const showStage = () => musicMode && mode !== 'off' && !(realVideo && (mode === 'video' || mode === 'both'));    // album cover / lyrics instead
+const I = {
+  play: '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>',
+  prev: '<svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>',
+  next: '<svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>',
+  vol: '<svg viewBox="0 0 24 24" width="24" height="24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>',
+  mute: '<svg viewBox="0 0 24 24" width="24" height="24"><path d="M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>'
+};
+$('pv').innerHTML = I.prev; $('nx').innerHTML = I.next; $('pp').innerHTML = I.play;
+
+const setStatus = s => { $('st').textContent = s; };
+const fmt = t => { t = Math.max(0, t | 0); const h = (t / 3600) | 0, m = ((t % 3600) / 60) | 0, s = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0'); };
+const wantsVideo = showVid;
+const send = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
+
+// ------------------------------------------------------------------ connection
+// screen off / tab hidden: tell the PC so it stops sending picture (audio carries on)
+const sendVis = () => send({ cmd: 'vis', hidden: document.visibilityState === 'hidden' });
+document.addEventListener('visibilitychange', sendVis);
+document.addEventListener('freeze', () => send({ cmd: 'vis', hidden: true }));
+document.addEventListener('resume', sendVis);
+addEventListener('pagehide', () => send({ cmd: 'vis', hidden: true }));
+addEventListener('pageshow', sendVis);
+
+function connect() {
+  clearTimeout(retry);
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?k=' + encodeURIComponent(pin));
+  ws.onopen = () => { setStatus('connected'); };
+  ws.onmessage = e => {
+    let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+    switch (m.t) {
+      case 'hello': hostUp = m.host; if (hostUp) { $('phmsg').textContent = 'Connecting…'; startStream(); } else { if (pc) { pc.close(); pc = null; } $('mv').srcObject = null; $('mv').hidden = true; $('cover').hidden = true; $('ph').hidden = false; $('phmsg').textContent = 'Waiting for VacuumTube…'; setStatus('host is off'); } break;
+      case 'auth': $('pinbox').hidden = false; $('pininp').focus(); break;
+      case 'offer': onOffer(m.sdp); break;
+      case 'cand': addCand(m); break;
+      case 'pcs':
+        setStatus('stream: ' + m.s);
+        if (m.s === 'failed' || m.s === 'disconnected') { $('ph').hidden = false; $('phmsg').textContent = 'Stream interrupted. Press Resync'; }
+        else if (m.s === 'connected' && wantsVideo() && $('mv').readyState > 2) $('ph').hidden = true;
+        break;
+      case 'dbg': if (!m.ok) setStatus(m.m); break;
+      case 'state': onState(m.st); break;
+      case 'lyrics': onLyrics(m); break;
+      case 'err': setStatus(m.m); $('phmsg').textContent = m.m; break;
+    }
+  };
+  ws.onclose = () => { if (pc) { pc.close(); pc = null; } $('mv').srcObject = null; $('mv').hidden = true; $('cover').hidden = true; $('ph').hidden = false; $('phmsg').textContent = 'Disconnected. Retrying…'; retry = setTimeout(connect, 2000); };
+}
+$('pinform').onsubmit = e => { e.preventDefault(); pin = $('pininp').value; LS.set('pin', pin); $('pinbox').hidden = true; if (ws) ws.onclose = null; try { ws.close(); } catch (x) {} connect(); };
+
+// ------------------------------------------------------------------ stream (WebRTC, viewer side)
+function markMode() { document.querySelectorAll('[data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === mode)); }
+document.querySelectorAll('[data-m]').forEach(b => { b.onclick = () => { mode = b.dataset.m; LS.set('mode', mode); markMode(); startStream(); }; });
+
+function startStream() {
+  if (pc) { pc.close(); pc = null; }
+  pending = []; rx = null; prev = null; hi = 0;
+  const v = $('mv');
+  v.srcObject = null;
+  const a = mode === 'audio' || mode === 'both', vid = showVid();
+  v.hidden = !vid;
+  renderStage();
+  applyVol();
+  send({ cmd: 'want', a, v: vid, sync: lipsync, src });
+  if (document.visibilityState === 'hidden') sendVis();
+  if (vid) send({ cmd: 'q', h: q });
+  setStatus(mode === 'off' ? 'stream off' : 'connecting…');
+}
+// what fills the screen: the streamed picture, the album cover / lyrics (YouTube Music), or a status text
+function renderStage() {
+  const stage = showStage(), vid = showVid();
+  $('cover').hidden = !stage;
+  $('cover').classList.toggle('lyr', stage && lyrOn);
+  $('cimg').hidden = lyrOn; $('lyr').hidden = !lyrOn;
+  $('lyrbtn').hidden = !musicMode; $('lyrbtn').textContent = lyrOn ? 'Cover' : 'Lyrics'; $('lyrbtn').classList.toggle('on', lyrOn);
+  $('rvrow').hidden = !musicMode; $('lyset').hidden = !musicMode;
+  if (stage) $('ph').hidden = true;
+  else { $('ph').hidden = false; $('phmsg').textContent = mode === 'off' ? 'Stream off' : (mode === 'audio' && !musicMode) ? 'Audio only' : 'Connecting…'; }
+  if (mode === 'audio' && !musicMode) $('phmsg').textContent = 'Audio only';
+}
+$('cimg').onerror = () => $('cover').classList.add('noart');                       // the image failed to load: drop it instead of showing a broken icon
+$('cimg').onload = () => $('cover').classList.toggle('noart', !artShown);
+let lz = +LS.get('lz', 100) || 100, lm = +LS.get('lm', 0) || 0;
+function applyLy() {
+  const r = document.documentElement.style;
+  r.setProperty('--lz', lz / 100); r.setProperty('--lm', lm + 'px');
+  $('lz').value = lz; $('lm').value = lm; $('lzv').textContent = lz; $('lmv').textContent = lm;
+}
+$('lz').oninput = () => { lz = +$('lz').value; LS.set('lz', lz); applyLy(); lyrPaint(true); };
+$('lm').oninput = () => { lm = +$('lm').value; LS.set('lm', lm); applyLy(); lyrPaint(true); };
+function relabel() {
+  document.querySelector('[data-m="video"]').textContent = musicMode ? 'Cover' : 'Video';
+  document.querySelector('[data-m="both"]').textContent = musicMode ? 'Audio + cover' : 'Both';
+}
+$('rv').checked = realVideo;
+$('rv').onchange = () => { realVideo = $('rv').checked; LS.set('rv', realVideo ? '1' : '0'); startStream(); };
+// Browsers hide LAN addresses behind "xxxx.local" names that many devices can't resolve: put the host's real address back.
+const fixCand = c => c.replace(/\b[0-9a-f-]{8,}\.local\b/i, location.hostname);
+function addCand(m) {
+  const c = { candidate: fixCand(m.c), sdpMid: m.m, sdpMLineIndex: m.i };
+  if (pc && pc.remoteDescription) pc.addIceCandidate(c).catch(() => {}); else pending.push(c);
+}
+function tuneOpus(sdp) {
+  const m = sdp.match(/a=rtpmap:(\d+) opus\/48000\/2/i);
+  if (!m) return sdp;
+  const pt = m[1], add = 'stereo=1;sprop-stereo=1;maxaveragebitrate=128000;useinbandfec=1;usedtx=0';
+  const re = new RegExp('a=fmtp:' + pt + ' ([^\\r\\n]*)');
+  if (re.test(sdp)) return sdp.replace(re, (_, p) => 'a=fmtp:' + pt + ' ' + p.split(';').filter(x => !/^(stereo|sprop-stereo|maxaveragebitrate|useinbandfec|usedtx)=/.test(x)).concat(add).join(';'));
+  return sdp.replace(new RegExp('(a=rtpmap:' + pt + ' [^\\r\\n]*\\r?\\n)'), '$1a=fmtp:' + pt + ' ' + add + '\r\n');
+}
+async function onOffer(sdp) {
+  if (pc) pc.close();
+  pc = new RTCPeerConnection({ iceServers: [] });
+  const mine = pc, v = $('mv');
+  rx = new MediaStream();
+  pc.ontrack = e => {
+    rx.addTrack(e.track);                          // audio and video may arrive as separate streams
+    if (v.srcObject !== rx) v.srcObject = rx;
+    v.play().catch(() => { v.muted = true; needUnlock = true; v.play().catch(() => {}); });     // autoplay with sound refused: play muted, unmute on the first touch
+    applyDelay();
+  };
+  pc.onicecandidate = e => { if (e.candidate) send({ cmd: 'cand', c: e.candidate.candidate, m: e.candidate.sdpMid, i: e.candidate.sdpMLineIndex }); };
+  pc.onconnectionstatechange = () => { if (pc === mine) setStatus('stream: ' + mine.connectionState); };
+  await pc.setRemoteDescription({ type: 'offer', sdp });
+  pending.forEach(c => pc.addIceCandidate(c).catch(() => {}));
+  pending = [];
+  const ans = await pc.createAnswer();
+  try { await pc.setLocalDescription({ type: 'answer', sdp: tuneOpus(ans.sdp) }); } catch (e) { await pc.setLocalDescription(ans); }
+  send({ cmd: 'answer', sdp: pc.localDescription.sdp });
+}
+$('mv').addEventListener('playing', () => { if (wantsVideo()) $('ph').hidden = true; });
+document.addEventListener('click', () => { const v = $('mv'); if (v.srcObject && v.paused) v.play().catch(() => {}); });
+
+// Each track gets its own minimum buffer: more video delay = smoother pacing but a later picture;
+// more audio delay = later sound. Delay whichever side is early to line them up.
+function applyDelay() {
+  if (!pc) return;
+  pc.getReceivers().forEach(r => {
+    const d = r.track && r.track.kind === 'video' ? vdelay : adelay, t = d > 0 ? d : null;
+    try { if ('jitterBufferTarget' in r) r.jitterBufferTarget = t; } catch (e) {}
+    try { if ('playoutDelayHint' in r) r.playoutDelayHint = t === null ? null : t / 1000; } catch (e) {}
+  });
+}
+$('ad').value = adelay; $('adv').textContent = adelay; $('vd').value = vdelay; $('vdv').textContent = vdelay;
+$('ad').oninput = () => { adelay = +$('ad').value; $('adv').textContent = adelay; LS.set('adelay', adelay); applyDelay(); };
+$('vd').oninput = () => { vdelay = +$('vd').value; $('vdv').textContent = vdelay; LS.set('vdelay', vdelay); applyDelay(); };
+$('ls').checked = lipsync; $('ls').onchange = () => { lipsync = $('ls').checked; LS.set('ls', lipsync ? '1' : '0'); startStream(); };
+$('qsel').value = String(q); $('qsel').onchange = () => { q = +$('qsel').value; LS.set('q', q); send({ cmd: 'q', h: q }); };
+
+// Lag monitor: how much audio the browser is holding back; past the cap for ~10 s the stream can be restarted.
+let prev = null, hi = 0, lastResync = 0;
+const cap = () => Math.min(4000, Math.max(100, 500 + adelay));
+$('rs').onclick = () => { lastResync = Date.now(); startStream(); };
+setInterval(async () => {
+  if (!pc || (mode !== 'audio' && mode !== 'both')) { prev = null; return; }
+  let rep; try { rep = await pc.getStats(); } catch (e) { return; }
+  let a = null;
+  rep.forEach(r => { if (r.type === 'inbound-rtp' && r.kind === 'audio') a = r; });
+  if (!a || a.jitterBufferEmittedCount === undefined) return;
+  if (prev) {
+    const de = a.jitterBufferEmittedCount - prev.e;
+    if (de > 0) {
+      const buf = (a.jitterBufferDelay - prev.d) / de * 1000;
+      const ts = a.totalSamplesReceived - prev.t;
+      const conc = ts > 0 ? (a.concealedSamples - prev.c) / ts * 100 : 0;
+      setStatus('stream: ' + (pc.connectionState || '') + ' · audio buffer ' + Math.round(buf) + ' ms (cap ' + cap() + ') · concealed ' + conc.toFixed(1) + '% · lost ' + a.packetsLost);
+      hi = buf > cap() ? hi + 1 : 0;
+      if (hi >= 5 && $('auto').checked && Date.now() - lastResync > 15000) { lastResync = Date.now(); hi = 0; startStream(); setStatus('resynced (buffer had grown to ' + Math.round(buf) + ' ms)'); }
+    }
+  }
+  prev = { e: a.jitterBufferEmittedCount, d: a.jitterBufferDelay, t: a.totalSamplesReceived, c: a.concealedSamples };
+}, 2000);
+
+// ------------------------------------------------------------------ controller (drives the media in the streamed tab)
+function onState(s) {
+  st = s || { has: false }; stAt = performance.now();
+  const mm = !!st.music;
+  if (mm !== musicMode) { musicMode = mm; relabel(); if (hostUp) startStream(); else renderStage(); }
+  const ttl = mm ? [st.mt, st.ma].filter(Boolean).join(' — ') : st.title;
+  if (ttl) { $('ttl').textContent = ttl; document.title = ttl; }
+  if (mm) setSong();
+  if (st.vol !== undefined && performance.now() - volHold > 1500) { vol = Math.round(st.vol); muted = !!st.mut; paintVol(); }   // follow the web player's volume
+  ['s', 'pp'].forEach(id => { $(id).disabled = !st.has || (st.live && id !== 'pp'); });
+  $('pp').innerHTML = st.has && !st.paused ? I.pause : I.play;
+  paint();
+}
+const curPos = () => st.has ? st.cur + (st.paused ? 0 : (performance.now() - stAt) / 1000) : 0;
+function paint() {
+  if (dragging) return;
+  const cur = curPos();
+  const dur = st.has ? st.dur : 0;
+  $('s').max = Math.max(1, Math.floor(dur)); $('s').value = Math.min(cur, dur || cur);
+  $('tm').textContent = st.has ? (st.live ? 'live' : fmt(cur) + ' / ' + fmt(dur)) : '–';
+}
+setInterval(paint, 500);
+$('s').oninput = () => { dragging = true; $('tm').textContent = fmt(+$('s').value) + ' / ' + fmt(st.dur); };
+$('s').onchange = () => { dragging = false; send({ cmd: 'seek', v: +$('s').value }); };
+$('pp').onclick = () => send({ cmd: 'toggle' });
+$('pv').onclick = () => send({ cmd: 'prev' });
+$('nx').onclick = () => send({ cmd: 'next' });
+
+// ------------------------------------------------------------------ YouTube Music: cover + lyrics
+function artUrl(u) {                                   // only Google / YouTube image hosts; ask for a big square
+  try {
+    const x = new URL(u);
+    if (x.protocol !== 'https:' || !/(googleusercontent\.com|ggpht\.com|ytimg\.com)$/.test(x.hostname)) return '';
+    if (/googleusercontent|ggpht/.test(x.hostname)) x.href = x.href.replace(/=[wsh]\d+[^=]*$/, '=w800-h800-l90-rj');
+    return x.href;
+  } catch (e) { return ''; }
+}
+function setSong() {
+  const a = artUrl(st.art || '');
+  if (a !== artShown) {
+    artShown = a;
+    const im = $('cimg');
+    if (a) im.src = a; else im.removeAttribute('src');
+    $('cover').classList.toggle('noart', !a);
+    $('cbg').style.backgroundImage = a ? 'url("' + a + '")' : 'none';
+  }
+  $('csong').textContent = st.mt || ''; $('cart').textContent = [st.ma, st.al].filter(Boolean).join(' · ');
+  const key = (st.mt || '') + '|' + (st.ma || '');
+  if (key !== song) { song = key; lyrics = null; lyrFor = ''; lyrIdx = -1; $('lyr').textContent = ''; if (lyrOn) askLyrics(); }
+}
+function showLyrMsg(t) {
+  const box = $('lyr'); box.classList.remove('plain'); box.textContent = '';
+  const d = document.createElement('div'); d.className = 'msg'; d.textContent = t; box.appendChild(d);
+}
+function askLyrics() {                                 // the PC looks it up on lrclib.net, only when this view is open
+  if (!musicMode || !st.mt || lyrFor === song) return;
+  lyrFor = song; lyrics = null;
+  showLyrMsg('Loading lyrics…');
+  send({ cmd: 'lyrics', k: song, t: st.mt, a: st.ma || '', d: Math.round(st.dur || 0) });
+}
+function onLyrics(m) {
+  if (m.k !== song) return;
+  lyrics = m; lyrIdx = -1;
+  const box = $('lyr'); box.textContent = ''; box.classList.toggle('plain', !m.syn);
+  const add = (t, i) => { const d = document.createElement('div'); d.className = 'l'; d.textContent = t; d.dataset.i = i; box.appendChild(d); };
+  if (m.syn) { m.syn.forEach((x, i) => add(x[1] || '♪', i)); lyrPaint(true); }
+  else if (m.plain) m.plain.split('\n').forEach((t, i) => add(t || '\u00a0', i));
+  else showLyrMsg(m.off ? 'Lyrics lookup is turned off on the PC.' : m.err ? 'Could not reach the lyrics service.' : 'No lyrics found for this song.');
+}
+function lyrPaint(force) {                             // highlight the current line and keep it in the middle
+  if (!lyrOn || !lyrics || !lyrics.syn) return;
+  const t = curPos() + 0.25, a = lyrics.syn;
+  let i = -1;
+  for (let k = 0; k < a.length; k++) { if (a[k][0] <= t) i = k; else break; }
+  if (i === lyrIdx && !force) return;
+  lyrIdx = i;
+  const box = $('lyr'), kids = box.children;
+  for (let k = 0; k < kids.length; k++) kids[k].classList.toggle('on', k === i);
+  if (i >= 0 && (force || performance.now() - lyrScrollAt > 4000)) {
+    const el = kids[i];
+    box.scrollTo({ top: el.offsetTop - box.clientHeight / 2 + el.clientHeight / 2, behavior: force ? 'auto' : 'smooth' });
+  }
+}
+setInterval(() => lyrPaint(false), 300);
+['wheel', 'touchmove'].forEach(n => $('lyr').addEventListener(n, () => { lyrScrollAt = performance.now(); }, { passive: true }));   // the user is reading ahead: stop following for a moment
+$('lyrbtn').onclick = () => {
+  lyrOn = !lyrOn; LS.set('lyr', lyrOn ? '1' : '0');
+  renderStage();
+  if (lyrOn) { if (lyrics && lyrFor === song) onLyrics(lyrics); else askLyrics(); }
+};
+
+// volume / mute: these drive the web player's volume on the PC (YouTube / YouTube Music); this device keeps its own hardware volume
+let vol = 100, muted = false, volHold = 0, volT = 0;
+function paintVol() { $('vol').value = vol; $('vmute').innerHTML = muted || vol === 0 ? I.mute : I.vol; }
+function applyVol() { const v = $('mv'); v.volume = 1; v.muted = mode === 'video'; paintVol(); }
+function sendVol() { volHold = performance.now(); clearTimeout(volT); volT = setTimeout(() => send({ cmd: 'vol', v: vol }), 40); }
+$('vol').oninput = () => { vol = +$('vol').value; muted = false; paintVol(); sendVol(); };
+$('vmute').onclick = () => { muted = !muted; volHold = performance.now(); paintVol(); send({ cmd: 'mute', v: muted ? 1 : 0 }); };
+
+// ------------------------------------------------------------------ sound unlock (no popup): the first touch / key press after a refused autoplay
+let needUnlock = false;
+['pointerdown', 'keydown', 'touchend'].forEach(n => document.addEventListener(n, () => {
+  if (!needUnlock) return;
+  needUnlock = false; applyVol(); $('mv').play().catch(() => {});
+}, { passive: true }));
+
+// ------------------------------------------------------------------ fullscreen: the picture itself (⛶). 🖥 sends the host's video to fullscreen on the host PC.
+function toggleFs() {
+  const d = document, pl = $('player');
+  if (d.fullscreenElement || d.webkitFullscreenElement) { (d.exitFullscreen || d.webkitExitFullscreen).call(d); return; }
+  const f = pl.requestFullscreen || pl.webkitRequestFullscreen;
+  if (f) {
+    try { const r = f.call(pl); if (r && r.then) r.then(() => { try { screen.orientation.lock('landscape').catch(() => {}); } catch (x) {} }, () => {}); } catch (x) {}
+  } else if ($('mv').webkitEnterFullscreen) $('mv').webkitEnterFullscreen();     // iPhone: only the video itself can go fullscreen
+}
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) { try { screen.orientation.unlock(); } catch (x) {} } });
+$('fs').onclick = toggleFs;
+$('hfs').onclick = () => send({ cmd: 'hfs' });
+// ------------------------------------------------------------------ viewer shortcuts
+document.addEventListener('keydown', e => {
+  if (/INPUT|SELECT|TEXTAREA/.test((e.target.tagName || '')) && e.target.type !== 'range') return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key;
+  if (k === ' ' || k === 'k') send({ cmd: 'toggle' });
+  else if (k === 'ArrowLeft' || k === 'j') send({ cmd: 'rel', v: -10 });
+  else if (k === 'ArrowRight' || k === 'l') send({ cmd: 'rel', v: 10 });
+  else if (k === 'ArrowUp') { vol = Math.min(100, vol + 5); muted = false; paintVol(); sendVol(); }
+  else if (k === 'ArrowDown') { vol = Math.max(0, vol - 5); paintVol(); sendVol(); }
+  else if (k === 'm') $('vmute').onclick();
+  else if (k === 'N') send({ cmd: 'next' });
+  else if (k === 'P') send({ cmd: 'prev' });
+  else if (k === 'f') toggleFs();
+  else return;
+  e.preventDefault();
+});
+
+// ------------------------------------------------------------------ overlay: tap shows / hides it; double tap left / right = -10 s / +10 s
+const ov = $('ov'), pl2 = $('player');
+let hideT = 0, sheetOpen = false;
+function showUi() {
+  ov.classList.remove('hide'); clearTimeout(hideT);
+  hideT = setTimeout(() => { if (!sheetOpen) ov.classList.add('hide'); }, 3500);
+}
+function hideUi() {
+  clearTimeout(hideT);
+  if (sheetOpen) { sheetOpen = false; $('sheet').hidden = true; $('gear').classList.remove('on'); }
+  ov.classList.add('hide');
+}
+pl2.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') showUi(); }, { passive: true });
+ov.addEventListener('pointerdown', showUi, { passive: true });
+document.addEventListener('keydown', showUi, { passive: true });
+
+const acc = { L: 0, R: 0 }, ripT = { L: 0, R: 0 };
+function doSeek(side) {
+  if (!st.has || st.live) return;
+  const dir = side === 'L' ? -1 : 1;
+  send({ cmd: 'rel', v: dir * 10 });
+  st.cur = Math.max(0, Math.min(st.dur || 1e9, curPos() + dir * 10)); stAt = performance.now(); paint();   // move the bar at once
+  acc[side] += 10;
+  const r = $('rip' + side);
+  r.firstChild.textContent = (dir < 0 ? '−' : '+') + acc[side] + ' s';
+  r.classList.add('show');
+  clearTimeout(ripT[side]);
+  ripT[side] = setTimeout(() => { r.classList.remove('show'); acc[side] = 0; }, 700);
+}
+let tapT = 0, lastAt = 0, lastSide = '', chainEnd = 0;
+function onTap(e) {
+  const now = performance.now(), w = pl2.clientWidth, side = e.clientX < w * 0.35 ? 'L' : e.clientX > w * 0.65 ? 'R' : 'C';
+  if (side !== 'C' && now < chainEnd && side === lastSide) { clearTimeout(tapT); tapT = 0; doSeek(side); chainEnd = now + 650; return; }   // keep tapping: keep skipping
+  if (tapT && now - lastAt < 300) {                                                                                                          // second tap = double tap
+    clearTimeout(tapT); tapT = 0;
+    if (side === 'C') toggleFs(); else { doSeek(side); lastSide = side; chainEnd = now + 650; }
+    return;
+  }
+  lastAt = now; lastSide = side;
+  clearTimeout(tapT);
+  tapT = setTimeout(() => { tapT = 0; if (ov.classList.contains('hide')) showUi(); else hideUi(); }, 300);                               // single tap: show / hide the controls
+}
+pl2.addEventListener('click', e => {
+  if (e.target.closest('button,input,select,label,details,#sheet,#top,#bot,#mid,#pinbox')) return;
+  onTap(e);
+});
+$('gear').onclick = () => { sheetOpen = !sheetOpen; $('sheet').hidden = !sheetOpen; $('gear').classList.toggle('on', sheetOpen); showUi(); };
+showUi();
+
+markMode(); relabel(); applyLy(); renderStage(); applyVol(); connect();
+</script>
+</body>
+</html>

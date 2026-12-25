@@ -40,6 +40,7 @@ const permissions = require('./permissions.js')
 const updater = require('./updater.js')
 const userstyles = require('./userstyles.js')
 const ua = require('./ua.js')
+const ext = require('./ext') //fork additions
 
 //code
 const youtubeUrl = 'https://www.youtube.com/tv'
@@ -137,6 +138,8 @@ async function main() {
     if (disabledFeatures.length > 0) {
         electron.app.commandLine.appendSwitch('disable-features', disabledFeatures.join(','))
     }
+
+    ext.early({ config, sessionDir: sessionData })
 
     electron.app.on('window-all-closed', () => {
         if (process.platform !== 'darwin') electron.app.quit()
@@ -303,11 +306,14 @@ async function main() {
 
     userstyles.setup({ userData, getWindow: () => win })
 
+    ext.setup({ getWindow: () => win })
+
     await createWindow()
 
     updater.setup({
         electron,
-        autoUpdater: require('electron-updater').autoUpdater,
+        //fork: never fetch upstream releases, they would replace this build
+        autoUpdater: { on() {}, async checkForUpdates() {}, async checkForUpdatesAndNotify() {}, async downloadUpdate() {}, quitAndInstall() {} },
         getWindow: () => win,
         isAutoUpdateEnabled: () => configManager.get().auto_update !== false
     })

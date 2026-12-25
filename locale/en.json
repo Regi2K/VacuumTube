@@ -43,6 +43,7 @@
             }
         },
         "sections": {
+                "ytx": "Mirror, overlay and storage",
             "window": "Window",
             "behavior": "Behavior",
             "updates": "Updates",

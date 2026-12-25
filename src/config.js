@@ -59,7 +59,14 @@ const defaults = { //mess
     auto_update: true, //whether or not to download and install updates automatically (only on installs that support it)
     screensaver_enabled: false, //whether or not to enable the inactivity dimmer screensaver
     screensaver_timeout: 5, //inactivity time in minutes before dimming
-    screensaver_dim_percentage: 75 //percentage to dim the screen (e.g. 75 = 75% dark)
+    screensaver_dim_percentage: 75, //percentage to dim the screen (e.g. 75 = 75% dark)
+    ytx_mirror: false, //fork: LAN mirror server
+    ytx_mirror_port: 45600,
+    ytx_mirror_token: '', //generated on first use
+    ytx_keep_pc_sound: false, //keep this PC audible while a viewer takes the sound
+    ytx_overlay_link: false, //named pipe for external programs
+    ytx_ssd_saver: false, //(restart) keep the http/media cache off the disk
+    ytx_cache_limit_mb: 0 //clean the cache at start when above this, 0 = never
 }
 
 function init(overrides = {}) {
